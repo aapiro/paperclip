@@ -1,0 +1,43 @@
+services:
+  server:
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    expose:
+      - "3100"
+    environment:
+      DATABASE_URL: "${DATABASE_URL:?DATABASE_URL must be set (Supabase pooled connection string)}"
+      HOST: "0.0.0.0"
+      PORT: "3100"
+      SERVE_UI: "true"
+      PAPERCLIP_HOME: "/paperclip"
+      PAPERCLIP_INSTANCE_ID: "default"
+      PAPERCLIP_DEPLOYMENT_MODE: "authenticated"
+      PAPERCLIP_DEPLOYMENT_EXPOSURE: "public"
+      PAPERCLIP_PUBLIC_URL: "${PAPERCLIP_PUBLIC_URL:?PAPERCLIP_PUBLIC_URL must be set}"
+      PAPERCLIP_SECRETS_STRICT_MODE: "true"
+      PAPERCLIP_TELEMETRY_DISABLED: "1"
+      BETTER_AUTH_SECRET: "${BETTER_AUTH_SECRET:?BETTER_AUTH_SECRET must be set}"
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+    volumes:
+      - paperclip-data:/paperclip
+    restart: unless-stopped
+    networks:
+      - default
+      - supabase
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.paperclip.rule=Host(`${PAPERCLIP_HOST:?PAPERCLIP_HOST must be set}`)"
+      - "traefik.http.routers.paperclip.entrypoints=websecure"
+      - "traefik.http.routers.paperclip.tls.certresolver=letsencrypt"
+      - "traefik.http.services.paperclip.loadbalancer.server.port=3100"
+
+volumes:
+  paperclip-data:
+
+networks:
+  default:
+  supabase:
+    external: true
+    name: ${SUPABASE_NETWORK:-supabase_default}
