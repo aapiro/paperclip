@@ -316,7 +316,7 @@ async function tableExists(
     SELECT EXISTS (
       SELECT 1
       FROM information_schema.tables
-      WHERE table_schema = 'public'
+      WHERE table_schema = current_schema()
         AND table_name = ${tableName}
     ) AS exists
   `;
@@ -332,7 +332,7 @@ async function columnExists(
     SELECT EXISTS (
       SELECT 1
       FROM information_schema.columns
-      WHERE table_schema = 'public'
+      WHERE table_schema = current_schema()
         AND table_name = ${tableName}
         AND column_name = ${columnName}
     ) AS exists
@@ -349,7 +349,7 @@ async function indexExists(
       SELECT 1
       FROM pg_class c
       JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'public'
+      WHERE n.nspname = current_schema()
         AND c.relkind = 'i'
         AND c.relname = ${indexName}
     ) AS exists
@@ -366,7 +366,7 @@ async function constraintExists(
       SELECT 1
       FROM pg_constraint c
       JOIN pg_namespace n ON n.oid = c.connamespace
-      WHERE n.nspname = 'public'
+      WHERE n.nspname = current_schema()
         AND c.conname = ${constraintName}
     ) AS exists
   `;
@@ -605,7 +605,7 @@ export async function inspectMigrations(url: string): Promise<MigrationState> {
     const tableCountResult = await sql<{ count: number }[]>`
       select count(*)::int as count
       from information_schema.tables
-      where table_schema = 'public'
+      where table_schema = current_schema()
         and table_type = 'BASE TABLE'
     `;
     const tableCount = tableCountResult[0]?.count ?? 0;
@@ -731,7 +731,7 @@ export async function migratePostgresIfEmpty(url: string): Promise<MigrationBoot
     const tableCountResult = await sql<{ count: number }[]>`
       select count(*)::int as count
       from information_schema.tables
-      where table_schema = 'public'
+      where table_schema = current_schema()
         and table_type = 'BASE TABLE'
     `;
 
