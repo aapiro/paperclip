@@ -21,8 +21,16 @@ interface ActorMiddlewareOptions {
 export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHandler {
   const boardAuth = boardAuthService(db);
   return async (req, _res, next) => {
+    const runIdHeader = req.header("x-paperclip-run-id");
+    const authHeader = req.header("authorization");
+    const hasBearer = authHeader?.toLowerCase().startsWith("bearer ") ?? false;
+
+    // Only fall back to the local_trusted implicit board when no bearer token was
+    // presented. Presenting a bearer means the caller intends a non-board identity
+    // (agent key, agent JWT, or board API key); if that resolution fails we must
+    // NOT silently grant board privileges.
     req.actor =
-      opts.deploymentMode === "local_trusted"
+      opts.deploymentMode === "local_trusted" && !hasBearer
         ? {
             type: "board",
             userId: "local-board",
@@ -33,10 +41,7 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
           }
         : { type: "none", source: "none" };
 
-    const runIdHeader = req.header("x-paperclip-run-id");
-
-    const authHeader = req.header("authorization");
-    if (!authHeader?.toLowerCase().startsWith("bearer ")) {
+    if (!hasBearer) {
       if (opts.deploymentMode === "authenticated" && opts.resolveSession) {
         let session: BetterAuthSessionResult | null = null;
         try {
@@ -90,8 +95,9 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
       return;
     }
 
-    const token = authHeader.slice("bearer ".length).trim();
+    const token = (authHeader ?? "").slice("bearer ".length).trim();
     if (!token) {
+      req.actor = { type: "none", source: "auth_rejected" };
       next();
       return;
     }
@@ -128,6 +134,7 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
     if (!key) {
       const claims = verifyLocalAgentJwt(token);
       if (!claims) {
+        req.actor = { type: "none", source: "auth_rejected" };
         next();
         return;
       }
@@ -139,11 +146,13 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
         .then((rows) => rows[0] ?? null);
 
       if (!agentRecord || agentRecord.companyId !== claims.company_id) {
+        req.actor = { type: "none", source: "auth_rejected" };
         next();
         return;
       }
 
       if (agentRecord.status === "terminated" || agentRecord.status === "pending_approval") {
+        req.actor = { type: "none", source: "auth_rejected" };
         next();
         return;
       }
@@ -172,6 +181,7 @@ export function actorMiddleware(db: Db, opts: ActorMiddlewareOptions): RequestHa
       .then((rows) => rows[0] ?? null);
 
     if (!agentRecord || agentRecord.status === "terminated" || agentRecord.status === "pending_approval") {
+      req.actor = { type: "none", source: "auth_rejected" };
       next();
       return;
     }
