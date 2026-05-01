@@ -107,7 +107,12 @@ async function listJournalMigrationFiles(): Promise<string[]> {
 }
 
 async function readMigrationFileContent(migrationFile: string): Promise<string> {
-  return readFile(new URL(`./migrations/${migrationFile}`, import.meta.url), "utf8");
+  const raw = await readFile(new URL(`./migrations/${migrationFile}`, import.meta.url), "utf8");
+  // Strip the hardcoded "public". schema prefix that drizzle-kit emits in foreign-key
+  // references. Leaving the table name unqualified lets the connection's search_path
+  // decide where to resolve it — which keeps default "public" deploys working while
+  // unblocking schema-per-tenant deployments (e.g. Supabase tenant schemas).
+  return raw.replaceAll(/"public"\./g, "");
 }
 
 async function orderMigrationsByJournal(migrationFiles: string[]): Promise<string[]> {
@@ -662,26 +667,12 @@ export async function applyPendingMigrations(url: string): Promise<void> {
   if (initialState.status === "upToDate") return;
 
   if (initialState.reason === "no-migration-journal-empty-db") {
-    const sql = createUtilitySql(url);
-    try {
-      const db = drizzlePg(sql);
-      await migratePg(db, { migrationsFolder: MIGRATIONS_FOLDER });
-    } finally {
-      await sql.end();
-    }
+    // Run migrations through the manual applier so readMigrationFileContent's
+    // schema-prefix scrub is applied uniformly. Drizzle's bootstrap migratePg
+    // would otherwise read the raw files and fail under non-public search_paths.
+    await applyPendingMigrationsManually(url, initialState.pendingMigrations);
 
-    let bootstrappedState = await inspectMigrations(url);
-    if (bootstrappedState.status === "upToDate") return;
-    if (bootstrappedState.reason === "pending-migrations") {
-      const repair = await reconcilePendingMigrationHistory(url);
-      if (repair.repairedMigrations.length > 0) {
-        bootstrappedState = await inspectMigrations(url);
-      }
-      if (bootstrappedState.status === "needsMigrations" && bootstrappedState.reason === "pending-migrations") {
-        await applyPendingMigrationsManually(url, bootstrappedState.pendingMigrations);
-        bootstrappedState = await inspectMigrations(url);
-      }
-    }
+    const bootstrappedState = await inspectMigrations(url);
     if (bootstrappedState.status === "upToDate") return;
     throw new Error(
       `Failed to bootstrap migrations: ${bootstrappedState.pendingMigrations.join(", ")}`,
